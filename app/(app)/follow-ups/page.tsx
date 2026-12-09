@@ -88,18 +88,32 @@ export default async function FollowUpsPage() {
     if (user) {
       const { data: prof } = await supabase.from("profiles").select("is_admin, elos_enabled").eq("id", user.id).single();
       if (prof?.is_admin || prof?.elos_enabled) {
+        // Two plain queries (drafts, then their connections) instead of one
+        // joined query, so a join problem can never hide the whole panel.
         const [{ data: rows, error }, { data: set }] = await Promise.all([
           supabase
             .from("followup_drafts")
-            .select("id, supplier_id, kind, chase_day, subject, body, reason, status, channel, acted_at, supplier:suppliers(company_name, follow_up_status, exhibition:exhibitions(name), contacts(full_name, email, whatsapp, phone, is_primary))")
+            .select("id, supplier_id, kind, chase_day, subject, body, reason, status, channel, acted_at")
             .order("created_at", { ascending: false })
             .limit(100),
           supabase.from("elos_settings").select("tone, chase_days").eq("user_id", user.id).maybeSingle(),
         ]);
+        if (error) console.error("follow-ups: ELOS drafts query failed", error.message);
         if (!error) {
+          const ids = [...new Set((rows ?? []).map((r: any) => r.supplier_id as string))];
+          const supMap = new Map<string, any>();
+          if (ids.length) {
+            const { data: sups, error: supErr } = await supabase
+              .from("suppliers")
+              .select("id, company_name, follow_up_status, contacts(full_name, email, whatsapp, phone, is_primary)")
+              .in("id", ids);
+            if (supErr) console.error("follow-ups: ELOS draft connections query failed", supErr.message);
+            for (const x of sups ?? []) supMap.set((x as any).id, x);
+          }
           elos = {
             drafts: (rows ?? []).map((r: any) => {
-              const cs = r.supplier?.contacts ?? [];
+              const sup = supMap.get(r.supplier_id);
+              const cs = sup?.contacts ?? [];
               const c = cs.find((x: any) => x.is_primary) ?? cs[0] ?? null;
               return {
                 id: r.id,
@@ -112,12 +126,12 @@ export default async function FollowUpsPage() {
                 status: r.status,
                 channel: r.channel,
                 acted_at: r.acted_at,
-                company: r.supplier?.company_name ?? "Connection",
-                exhibition: r.supplier?.exhibition?.name ?? null,
+                company: sup?.company_name ?? "Connection",
+                exhibition: null,
                 contactName: c?.full_name ?? null,
                 email: c?.email ?? null,
                 whatsapp: c?.whatsapp || c?.phone || null,
-                followUpStatus: r.supplier?.follow_up_status ?? "new",
+                followUpStatus: sup?.follow_up_status ?? "new",
               } as ElosDraft;
             }),
             settings: {
