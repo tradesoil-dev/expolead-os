@@ -11,9 +11,9 @@ import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_CURRENCY, formatMoney } from "@/lib/currencies";
 import { DEFAULT_QUANTITY_UNIT, formatGroupedVolume } from "@/lib/quantity-units";
 import { canonicalCountry } from "@/lib/geo/country";
-import { ADD_BUTTON } from "@/lib/ui";
+import { ADD_BUTTON, SECONDARY_BUTTON } from "@/lib/ui";
 import { opportunityStatusLabel } from "@/lib/types";
-import { Bell, Calendar, Globe, LineChart, Sparkles, Clock, AlertTriangle, Trophy, UserPlus, Target, ArrowUpRight } from "lucide-react";
+import { Bell, Bot, Calendar, Globe, LineChart, Sparkles, Clock, AlertTriangle, Trophy, UserPlus, Target, ArrowUpRight } from "lucide-react";
 
 const DAY = 86400000;
 const card = "rounded-2xl border border-ink-200 bg-white overflow-hidden";
@@ -41,17 +41,24 @@ export default async function DashboardPage() {
     getOpportunities(),
     getExhibitions(),
     (async () => {
-      if (!isSupabaseConfigured) return { profile: null, wins: [] as { opportunity_id: string; created_at: string }[] };
+      if (!isSupabaseConfigured) return { profile: null, wins: [] as { opportunity_id: string; created_at: string }[], elosReady: null as number | null };
       const supabase = await createClient();
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return { profile: null, wins: [] };
+      if (!user) return { profile: null, wins: [], elosReady: null };
       const since = new Date(Date.now() - 60 * DAY).toISOString();
       const [{ data: profile }, { data: wins }] = await Promise.all([
-        supabase.from("profiles").select("full_name, currency, quantity_unit").eq("id", user.id).single(),
+        supabase.from("profiles").select("full_name, currency, quantity_unit, is_admin, elos_enabled").eq("id", user.id).single(),
         // When deals were marked won, for "Won in the last 30 days" (best effort).
         supabase.from("opportunity_status_history").select("opportunity_id, created_at").eq("status", "won").gte("created_at", since),
       ]);
-      return { profile, wins: (wins ?? []) as { opportunity_id: string; created_at: string }[] };
+      // ELOS drafts waiting (agent step 1). null hides the card: ELOS off, or
+      // migration 0060 not applied yet.
+      let elosReady: number | null = null;
+      if (profile?.is_admin || profile?.elos_enabled) {
+        const { count, error } = await supabase.from("followup_drafts").select("id", { count: "exact", head: true }).eq("status", "ready");
+        if (!error) elosReady = count ?? 0;
+      }
+      return { profile, wins: (wins ?? []) as { opportunity_id: string; created_at: string }[], elosReady };
     })(),
   ]);
 
@@ -249,6 +256,21 @@ export default async function DashboardPage() {
       </div>
 
       {isNew && <WelcomeCard />}
+
+      {extra.elosReady !== null && (
+        <section className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-gradient-to-b from-amber-50/70 to-white px-5 py-4">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-700"><Bot size={18} /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-slate-900">ELOS today</p>
+            <p className="text-[13px] text-ink-500">
+              {extra.elosReady > 0
+                ? <><b className="text-ink-800">{extra.elosReady} follow-up {extra.elosReady === 1 ? "draft is" : "drafts are"}</b> ready for you to approve.</>
+                : "No drafts waiting. ELOS can draft a follow-up for each new connection with notes."}
+            </p>
+          </div>
+          <Link href="/follow-ups#drafts" className={SECONDARY_BUTTON}>{extra.elosReady > 0 ? "Review drafts" : "Open drafts"}</Link>
+        </section>
+      )}
 
       <section className="rounded-2xl border border-ink-200 bg-white px-5 py-4">
         <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-400">Deal value</p>

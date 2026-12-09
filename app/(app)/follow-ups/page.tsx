@@ -7,6 +7,7 @@ import { getSuppliers, getOpportunities } from "@/lib/data";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { HeadlineStrip, type Headline } from "@/components/ReportsOverview";
+import ElosDrafts, { type ElosDraft, type ElosSettings } from "@/components/ElosDrafts";
 
 export const metadata = { title: "Follow-ups | ExpoLead OS" };
 
@@ -78,6 +79,57 @@ export default async function FollowUpsPage() {
     }
   }
 
+  // ELOS drafts (agent step 1). Only for accounts with ELOS on, and only once
+  // migration 0060 is applied: any error simply hides the panel.
+  let elos: { drafts: ElosDraft[]; settings: ElosSettings } | null = null;
+  if (isSupabaseConfigured) {
+    const supabase = await createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { data: prof } = await supabase.from("profiles").select("is_admin, elos_enabled").eq("id", user.id).single();
+      if (prof?.is_admin || prof?.elos_enabled) {
+        const [{ data: rows, error }, { data: set }] = await Promise.all([
+          supabase
+            .from("followup_drafts")
+            .select("id, supplier_id, kind, chase_day, subject, body, reason, status, channel, acted_at, supplier:suppliers(company_name, follow_up_status, exhibition:exhibitions(name), contacts(full_name, email, whatsapp, phone, is_primary))")
+            .order("created_at", { ascending: false })
+            .limit(100),
+          supabase.from("elos_settings").select("tone, chase_days").eq("user_id", user.id).maybeSingle(),
+        ]);
+        if (!error) {
+          elos = {
+            drafts: (rows ?? []).map((r: any) => {
+              const cs = r.supplier?.contacts ?? [];
+              const c = cs.find((x: any) => x.is_primary) ?? cs[0] ?? null;
+              return {
+                id: r.id,
+                supplier_id: r.supplier_id,
+                kind: r.kind,
+                chase_day: r.chase_day,
+                subject: r.subject ?? "",
+                body: r.body,
+                reason: r.reason ?? "",
+                status: r.status,
+                channel: r.channel,
+                acted_at: r.acted_at,
+                company: r.supplier?.company_name ?? "Connection",
+                exhibition: r.supplier?.exhibition?.name ?? null,
+                contactName: c?.full_name ?? null,
+                email: c?.email ?? null,
+                whatsapp: c?.whatsapp || c?.phone || null,
+                followUpStatus: r.supplier?.follow_up_status ?? "new",
+              } as ElosDraft;
+            }),
+            settings: {
+              tone: set?.tone === "formal" ? "formal" : "friendly",
+              chase_days: Array.isArray(set?.chase_days) ? set!.chase_days : [3, 7, 14],
+            },
+          };
+        }
+      }
+    }
+  }
+
   const overdue: Item[] = [];
   const dueToday: Item[] = [];
   const upcoming: Item[] = [];
@@ -143,6 +195,8 @@ export default async function FollowUpsPage() {
       />
       <main className="flex-1 space-y-6 p-4 sm:p-6 md:p-8">
         <HeadlineStrip items={headlines} />
+
+        {elos && <ElosDrafts drafts={elos.drafts} settings={elos.settings} />}
 
         {/* Guide note — coaches first-time users, mirrors the connection form guide */}
         <div className="w-full max-w-3xl rounded-xl border border-emerald-100 bg-emerald-50 p-5">
