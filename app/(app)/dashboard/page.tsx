@@ -56,7 +56,9 @@ export default async function DashboardPage() {
       let elosReady: number | null = null;
       if (profile?.is_admin || profile?.elos_enabled) {
         const { count, error } = await supabase.from("followup_drafts").select("id", { count: "exact", head: true }).eq("status", "ready");
-        if (!error) elosReady = count ?? 0;
+        // A HEAD count on a missing table can come back with no error and a
+        // null count, so require a real number before showing the card.
+        if (!error && typeof count === "number") elosReady = count;
       }
       return { profile, wins: (wins ?? []) as { opportunity_id: string; created_at: string }[], elosReady };
     })(),
