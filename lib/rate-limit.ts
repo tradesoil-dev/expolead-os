@@ -18,6 +18,9 @@ export const AI_LIMITS = {
   // plus a monthly cost cap per user (~30 days); tune here.
   elos_drafts: { limit: 40, windowSeconds: 3600 },
   elos_drafts_month: { limit: 500, windowSeconds: 2592000 },
+  // ELOS show debrief: a 100-card day takes about 4 requests.
+  elos_debrief: { limit: 60, windowSeconds: 3600 },
+  elos_debrief_month: { limit: 400, windowSeconds: 2592000 },
   // Bulk CSV import of connections (not AI, but the same per-user limiter).
   import_connections: { limit: 20, windowSeconds: 3600 },
 } as const;

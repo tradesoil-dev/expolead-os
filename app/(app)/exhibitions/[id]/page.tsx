@@ -4,6 +4,7 @@ import PageHeader from "@/components/PageHeader";
 import { getExhibitions, getSuppliers, getMeetingsForExhibition, getOpportunities } from "@/lib/data";
 import { getCurrency } from "@/lib/currency";
 import { formatMoney } from "@/lib/currencies";
+import { SECONDARY_BUTTON } from "@/lib/ui";
 import { createClient } from "@/lib/supabase/server";
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import ExhibitionCostEditor from "@/components/ExhibitionCostEditor";
@@ -72,6 +73,7 @@ export default async function ExhibitionDetailPage({
       <PageHeader
         title={exhibition.name}
         subtitle={exhibition.location ?? "Exhibition"}
+        action={profile.elosEnabled ? <Link href={`/exhibitions/${exhibition.id}/debrief`} className={SECONDARY_BUTTON}>Show debrief</Link> : undefined}
       />
 
       <main className="flex-1 p-4 sm:p-6 md:p-8 space-y-6">

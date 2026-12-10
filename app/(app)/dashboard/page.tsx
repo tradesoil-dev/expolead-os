@@ -233,6 +233,10 @@ export default async function DashboardPage() {
     { label: "Later", n: later.length, color: "#94a3b8" },
     { label: "Done", n: done, color: "#10b981" },
   ];
+  // The show that is on now, or ended in the last two weeks, for the ELOS debrief link.
+  const currentShow = exhibitions
+    .filter((e) => e.start_date && t(e.start_date) <= now + DAY && t(e.end_date ?? e.start_date) >= now - 14 * DAY)
+    .sort((a, b) => t(b.start_date) - t(a.start_date))[0];
   const isNew = suppliers.length === 0 && opportunities.length === 0;
 
   return (
@@ -270,6 +274,7 @@ export default async function DashboardPage() {
                 : "No drafts waiting. ELOS can draft a follow-up for each new connection with notes."}
             </p>
           </div>
+          {currentShow && <Link href={`/exhibitions/${currentShow.id}/debrief`} className={SECONDARY_BUTTON}>Show debrief</Link>}
           <Link href="/follow-ups#drafts" className={SECONDARY_BUTTON}>{extra.elosReady > 0 ? "Review drafts" : "Open drafts"}</Link>
         </section>
       )}
